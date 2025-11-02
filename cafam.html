@@ -1,0 +1,134 @@
+<!doctype html><html lang="es"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Agenda QR – Registro & Consulta</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net"/>
+<style>
+:root{--azul:#0C4DA2;--azul2:#093774;--amar:#FFC107;--bg:#f6f8fb;--card:#fff;--b:#e5e7eb}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,Inter,Arial;background:var(--bg);color:#0f172a}
+header{background:linear-gradient(90deg,var(--azul2),var(--azul));color:#fff;padding:14px;border-bottom:4px solid var(--amar)}
+.wrap{max-width:1000px;margin:18px auto;padding:0 14px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.btn{border:2px solid var(--azul);color:var(--azul);background:#fff;padding:8px 12px;border-radius:12px;cursor:pointer;font-weight:600}
+.btn.primary{background:var(--azul);color:#fff}.btn.warn{background:var(--amar);border-color:#d6a906;color:#1b1605}
+.card{background:var(--card);border:1px solid var(--b);border-radius:14px;padding:14px}.grid{display:grid;gap:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.input{width:100%;padding:10px;border:2px solid var(--b);border-radius:12px}
+@media(min-width:960px){.grid{grid-template-columns:1.2fr 1fr}} video{width:100%;max-height:320px;border-radius:12px;border:2px dashed var(--b);background:#000}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#1e3a8a;font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid var(--b)}th{background:#f8fafc}
+.qrbox{display:grid;place-items:center;min-height:200px;border:2px dashed var(--b);border-radius:12px;background:#fff}
+.hint{font-size:12px;color:#475569}.hide{display:none!important}
+</style></head><body>
+<header><div class="wrap" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+  <div style="display:flex;align-items:center;gap:10px">
+    <div style="width:42px;height:42px;border-radius:8px;background:#fff;color:#093774;display:grid;place-items:center;font-weight:800">CF</div>
+    <h1 style="margin:0;font-size:18px">Agenda QR – Registro & Consulta</h1>
+  </div>
+  <div class="row">
+    <button class="btn" id="exportJsonBtn" data-admin-only>Exportar JSON</button>
+    <button class="btn" id="exportCsvBtn" data-admin-only>Exportar CSV</button>
+    <label for="importJsonInput" class="btn warn" data-admin-only>Importar JSON</label>
+    <input id="importJsonInput" type="file" accept="application/json" style="display:none" data-admin-only/>
+    <span class="pill" id="roleBadge"></span>
+  </div>
+</div></header>
+
+<div class="wrap">
+  <div class="tabs">
+    <button class="btn" data-tab="registro">Registro</button>
+    <button class="btn" data-tab="consulta">Consulta</button>
+    <button class="btn" data-tab="historial" data-admin-only>Historial</button>
+  </div>
+
+  <section class="card grid tab" id="tab-registro">
+    <div>
+      <h2>✍️ Registro</h2>
+      <label>Código</label><input id="matricula" class="input" placeholder="A123"/>
+      <label>Acudiente</label><input id="acudiente" class="input" placeholder="Ana Pérez"/>
+      <label>Correo</label><input id="correo" class="input" type="email" placeholder="ana@example.com"/>
+      <label>Teléfono</label><input id="telefono" class="input" type="tel" placeholder="3001234567"/>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="registrarBtn">Guardar & QR</button><span class="pill" id="regStatus">Listo</span></div>
+    </div>
+    <div>
+      <h3>🎟️ QR</h3><div class="qrbox"><div id="qrRegistro"></div></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="downloadRegPngBtn" disabled>Descargar PNG</button><button class="btn" id="copiarValorQRBtn" disabled>Copiar valor</button></div>
+    </div>
+  </section>
+
+  <section class="card grid tab hide" id="tab-consulta">
+    <div>
+      <h2>🔎 Consulta</h2>
+      <div class="row"><input id="consultaCodigo" class="input" placeholder="A123"/><button class="btn" id="buscarBtn">Buscar</button></div>
+      <div class="row" style="margin:10px 0"><button class="btn primary" id="startScanBtn">Escanear QR</button><button class="btn" id="stopScanBtn" disabled>Detener</button><span class="pill" id="scanStatus">Inactivo</span></div>
+      <video id="video" playsinline></video>
+    </div>
+    <div><h3>📇 Resultado</h3><div id="resultadoConsulta"><p class="hint">Aquí verás los datos.</p></div></div>
+  </section>
+
+  <section class="card tab hide" id="tab-historial" data-admin-only>
+    <h2>🗂️ Historial local</h2>
+    <div style="overflow:auto">
+      <table id="histTable"><thead><tr><th>Matrícula</th><th>Acudiente</th><th>Correo</th><th>Teléfono</th><th>Fecha</th><th>Acciones</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs/qrcode.min.js"></script>
+<script>
+const ADMIN_PIN='ccb-2025'; const params=new URL(location.href).searchParams; const isAdmin=(params.get('role')||'').toLowerCase()==='admin' && params.get('pin')===ADMIN_PIN;
+document.getElementById('roleBadge').textContent=isAdmin?'ADMIN':'PÚBLICO'; document.querySelectorAll('[data-admin-only]').forEach(el=>{ if(!isAdmin) el.classList.add('hide'); });
+
+const STUDENTS_KEY='agendaQR.students.v1'; let students=[]; try{ const raw=localStorage.getItem(STUDENTS_KEY); if(raw){ const arr=JSON.parse(raw); if(Array.isArray(arr)) students=arr; } }catch(_){}
+function persist(){ localStorage.setItem(STUDENTS_KEY, JSON.stringify(students)); }
+
+document.querySelectorAll('.tabs .btn').forEach(b=>b.addEventListener('click',()=>{ document.querySelectorAll('.tab').forEach(s=>s.classList.add('hide')); document.getElementById('tab-'+b.dataset.tab).classList.remove('hide'); }));
+document.querySelector('[data-tab="registro"]').click();
+
+const matriculaEl=document.getElementById('matricula'), acudienteEl=document.getElementById('acudiente'), correoEl=document.getElementById('correo'), telefonoEl=document.getElementById('telefono');
+const regStatus=document.getElementById('regStatus'), qrRegistro=document.getElementById('qrRegistro'), downloadReg=document.getElementById('downloadRegPngBtn'), copiarQRVal=document.getElementById('copiarValorQRBtn');
+
+function genQR(code){ qrRegistro.innerHTML=''; const payload=`MATR:${code}`; new QRCode(qrRegistro,{text:payload,width:220,height:220,correctLevel:QRCode.CorrectLevel.M}); setTimeout(()=>{downloadReg.disabled=false;copiarQRVal.disabled=false;},120);
+  copiarQRVal.onclick=()=>navigator.clipboard.writeText(payload).catch(()=>{});
+  downloadReg.onclick=()=>{ const img=qrRegistro.querySelector('img')||qrRegistro.querySelector('canvas'); if(!img) return; const url=img.tagName.toLowerCase()==='img'?img.src:img.toDataURL('image/png'); const a=document.createElement('a'); a.href=url; a.download=`QR-${code}.png`; a.click(); };
+}
+
+document.getElementById('registrarBtn').addEventListener('click', async ()=>{
+  const m=matriculaEl.value.trim(), a=acudienteEl.value.trim(), c=correoEl.value.trim(), t=telefonoEl.value.trim();
+  if(!m){ regStatus.textContent='Matrícula requerida'; return; } if(!a){ regStatus.textContent='Acudiente requerido'; return; }
+  const rec={matricula:m,acudiente:a,correo:c,telefono:t,ts:Date.now()};
+  const i=students.findIndex(s=>s.matricula.toLowerCase()===m.toLowerCase()); if(i>=0) students[i]=rec; else students.unshift(rec);
+  persist(); renderTable(); regStatus.textContent='Guardado ✓'; genQR(m);
+  if(isAdmin){ fetch('/.netlify/functions/agenda',{method:'POST',headers:{'Content-Type':'application/json','x-admin-token':'ccb-2025-supersecreto'},body:JSON.stringify(rec)}).catch(()=>{}); }
+});
+
+const consultaCodigo=document.getElementById('consultaCodigo'), buscarBtn=document.getElementById('buscarBtn'), resultadoBox=document.getElementById('resultadoConsulta');
+function parsePayloadToCode(s){ s=String(s||'').trim(); return s.toUpperCase().startsWith('MATR:')?s.slice(5).trim():s; }
+function EH(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function ownerCard(o,src){ return `<div class="card"><div class="row" style="justify-content:space-between"><div><div class="hint">Matrícula</div><div style="font-weight:700">${EH(o.matricula)}</div></div><div><div class="hint">Fuente</div><div class="pill">${src}</div></div></div><div class="row" style="margin-top:8px"><div><div class="hint">Acudiente</div><div style="font-weight:700">${EH(o.acudiente||'—')}</div></div><div><div class="hint">Correo</div><div style="font-weight:700">${EH(o.correo||'—')}</div></div><div><div class="hint">Teléfono</div><div style="font-weight:700">${EH(o.telefono||'—')}</div></div></div></div>`; }
+
+async function cloudGet(code){ try{ const r=await fetch(`/.netlify/functions/agenda?matricula=${encodeURIComponent(code)}`,{cache:'no-store'}); if(r.ok){ return await r.json(); } }catch(_){ } return null; }
+
+buscarBtn.addEventListener('click', async ()=>{
+  const code=parsePayloadToCode(consultaCodigo.value); if(!code){ resultadoBox.innerHTML='<p class="hint">Código inválido.</p>'; return; }
+  const key=code.toLowerCase(); let o=students.find(s=>s.matricula.toLowerCase()===key); if(o){ resultadoBox.innerHTML=ownerCard(o,'local'); return; }
+  o=await cloudGet(key); if(o){ resultadoBox.innerHTML=ownerCard(o,'cloud'); return; }
+  resultadoBox.innerHTML='<p class="hint">No se encontró.</p>';
+});
+
+// Escáner
+const startScanBtn=document.getElementById('startScanBtn'), stopScanBtn=document.getElementById('stopScanBtn'), scanStatus=document.getElementById('scanStatus'), video=document.getElementById('video');
+let stream=null, scanning=false, raf=null, last='';
+function stopCam(){ scanning=false; startScanBtn.disabled=false; stopScanBtn.disabled=true; scanStatus.textContent='Detenido'; if(raf) cancelAnimationFrame(raf); if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; } }
+async function startCam(){ try{ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); video.srcObject=stream; await video.play(); scanning=true; startScanBtn.disabled=true; stopScanBtn.disabled=false; scanStatus.textContent='Escaneando...'; tick(); }catch(e){ scanStatus.textContent='Error cámara'; } }
+function tick(){ if(!scanning) return; if(video.readyState===video.HAVE_ENOUGH_DATA){ const c=document.createElement('canvas'); c.width=video.videoWidth; c.height=video.videoHeight; const x=c.getContext('2d'); x.drawImage(video,0,0,c.width,c.height); const img=x.getImageData(0,0,c.width,c.height); const code=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'}); if(code&&code.data&&code.data!==last){ last=code.data; const v=parsePayloadToCode(code.data); buscarBtn.click(); consultaCodigo.value=v; } } raf=requestAnimationFrame(tick); }
+startScanBtn.addEventListener('click', startCam); stopScanBtn.addEventListener('click', stopCam);
+
+// Tabla
+const tbody=document.querySelector('#histTable tbody');
+function renderTable(){ if(!tbody) return; tbody.innerHTML=students.map(s=>`<tr><td>${EH(s.matricula)}</td><td>${EH(s.acudiente)}</td><td>${EH(s.correo||'—')}</td><td>${EH(s.telefono||'—')}</td><td>${new Date(s.ts).toLocaleString()}</td><td><button class="btn" data-act="qr" data-id="${s.matricula}">QR</button><button class="btn" data-act="del" data-id="${s.matricula}">Eliminar</button></td></tr>`).join(''); }
+if(tbody){ tbody.addEventListener('click',(e)=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const i=students.findIndex(x=>x.matricula===id); if(i<0) return; if(b.dataset.act==='del'){ students.splice(i,1); persist(); renderTable(); } if(b.dataset.act==='qr'){ document.querySelector('[data-tab="registro"]').click(); matriculaEl.value=students[i].matricula; acudienteEl.value=students[i].acudiente; correoEl.value=students[i].correo; telefonoEl.value=students[i].telefono; genQR(students[i].matricula); } }); }
+document.getElementById('exportJsonBtn')?.addEventListener('click',()=>{ const blob=new Blob([JSON.stringify(students,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='agenda-estudiantes.json'; a.click(); });
+document.getElementById('exportCsvBtn')?.addEventListener('click',()=>{ const header='matricula,acudiente,correo,telefono,fecha'; const rows=students.map(s=>[s.matricula,s.acudiente,s.correo||'',s.telefono||'',new Date(s.ts).toISOString()]); const csv=[header, ...rows.map(r=>r.map(v=>String(v).includes(',')?`"${String(v).replace(/"/g,'""')}"`:String(v)).join(','))].join('\n'); const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='agenda-estudiantes.csv'; a.click(); });
+document.getElementById('importJsonInput')?.addEventListener('change', async (e)=>{ const f=e.target.files?.[0]; if(!f) return; const t=await f.text(); try{ const arr=JSON.parse(t); if(!Array.isArray(arr)) throw 0; arr.forEach(x=>{ if(x&&x.matricula){ const i=students.findIndex(s=>s.matricula.toLowerCase()===String(x.matricula).toLowerCase()); const rec={matricula:String(x.matricula),acudiente:String(x.acudiente||''),correo:String(x.correo||''),telefono:String(x.telefono||''),ts:Number(x.ts||Date.now())}; if(i>=0) students[i]=rec; else students.push(rec);} }); persist(); renderTable(); alert('Importado OK'); }catch(_){ alert('No se pudo importar'); } e.target.value=''; });
+
+renderTable();
+</script></body></html>
